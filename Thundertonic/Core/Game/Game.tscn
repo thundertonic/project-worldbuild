@@ -1,0 +1,45 @@
+[gd_scene load_steps=8 format=3 uid="uid://be420ska32xda"]
+
+[ext_resource type="PackedScene" uid="uid://b4dl2ksx5w2lc" path="res://Thundertonic/Core/Voxel/VoxelContainer/VoxelContainer.tscn" id="1_ql80f"]
+[ext_resource type="PackedScene" uid="uid://bc4rwmpttrk0h" path="res://Thundertonic/Core/Player/FreeLookCamera/FreeLookCamera.tscn" id="2_xtv3e"]
+[ext_resource type="Resource" uid="uid://cexqsejntta86" path="res://Thundertonic/Nature/Substances/Air.tres" id="3_vuccx"]
+[ext_resource type="Resource" uid="uid://bih5ejxtsd22m" path="res://Thundertonic/Nature/Substances/Grass/Grass.tres" id="4_h5vln"]
+[ext_resource type="Resource" uid="uid://bbaabygd4elyr" path="res://Thundertonic/Nature/Substances/Stone/Stone.tres" id="5_grx2w"]
+
+[sub_resource type="Sky" id="Sky_h5vln"]
+
+[sub_resource type="Environment" id="Environment_grx2w"]
+background_mode = 2
+sky = SubResource("Sky_h5vln")
+tonemap_mode = 2
+glow_enabled = true
+fog_enabled = true
+fog_light_color = Color(0.19185355, 0.5811292, 0.83810985, 1)
+fog_density = 0.0
+fog_sky_affect = 0.0
+fog_height = 80.0
+fog_height_density = 0.05
+fog_depth_begin = 3.0
+
+[node name="Game" type="Node3D"]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
+shadow_enabled = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_grx2w")
+
+[node name="FreeLookCamera" parent="." instance=ExtResource("2_xtv3e")]
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="VoxelContainer" parent="World" instance=ExtResource("1_ql80f")]
+AirSubstanceResource = ExtResource("3_vuccx")
+SurfaceSubstanceResource = ExtResource("4_h5vln")
+UndergroundSubstanceResource = ExtResource("5_grx2w")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(-4.371139e-08, 1, 4.371139e-08, 0, -4.371139e-08, 1, 1, 4.371139e-08, 1.9106855e-15, 303.316, 80, 371.336)
+projection = 1
+size = 200.0

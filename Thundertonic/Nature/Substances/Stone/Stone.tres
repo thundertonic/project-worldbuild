@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="Substance" load_steps=6 format=3 uid="uid://bbaabygd4elyr"]
+
+[ext_resource type="Script" uid="uid://fea13c2d48a2" path="res://Thundertonic/Core/Voxel/SubstanceBehavior.cs" id="1_2uw0p"]
+[ext_resource type="Material" uid="uid://b0hahgmrw5ofd" path="res://Thundertonic/Nature/Substances/Stone/Stone.material" id="2_gsts4"]
+[ext_resource type="Script" uid="uid://d3f6bb8a15c4" path="res://Thundertonic/Core/SubstanceVisuals/MeshSubstanceVisual.cs" id="2_nxqex"]
+[ext_resource type="Script" uid="uid://ba0n26i13uo77" path="res://Thundertonic/Core/Voxel/Substance.cs" id="4_64h3x"]
+
+[sub_resource type="Resource" id="Resource_x7jlq"]
+script = ExtResource("2_nxqex")
+Material = ExtResource("2_gsts4")
+metadata/_custom_type_script = "uid://d3f6bb8a15c4"
+
+[resource]
+script = ExtResource("4_64h3x")
+SubstanceId = "thundertonic.nature:stone"
+DisplayName = "Stone"
+Visual = SubResource("Resource_x7jlq")
+metadata/_custom_type_script = "uid://ba0n26i13uo77"

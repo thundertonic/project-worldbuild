@@ -1,0 +1,25 @@
+[gd_scene load_steps=5 format=3 uid="uid://b4dl2ksx5w2lc"]
+
+[ext_resource type="Script" uid="uid://b3txv1cajw03b" path="res://Thundertonic/Core/Voxel/VoxelContainer/VoxelContainer.cs" id="1_ri2py"]
+
+[sub_resource type="Gradient" id="Gradient_qto5f"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_4cigq"]
+frequency = 0.005
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_f6bub"]
+noise = SubResource("FastNoiseLite_4cigq")
+color_ramp = SubResource("Gradient_qto5f")
+
+[node name="VoxelContainer" type="Node3D"]
+script = ExtResource("1_ri2py")
+WorldFootprint = Vector2i(512, 512)
+WorldHeight = 128
+TerrainMinHeight = 1.0
+TerrainMaxHeight = 128.0
+HeightMapTexture = SubResource("NoiseTexture2D_f6bub")
+RemeshTimerPath = NodePath("TickTimer")
+
+[node name="TickTimer" type="Timer" parent="."]
+wait_time = 0.2
+autostart = true

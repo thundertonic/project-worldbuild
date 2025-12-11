@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="Substance" load_steps=5 format=3 uid="uid://cexqsejntta86"]
+
+[ext_resource type="Script" uid="uid://fea13c2d48a2" path="res://Thundertonic/Core/Voxel/SubstanceBehavior.cs" id="1_d35tf"]
+[ext_resource type="Script" uid="uid://ba0n26i13uo77" path="res://Thundertonic/Core/Voxel/Substance.cs" id="2_akacu"]
+[ext_resource type="Script" uid="uid://f8af1b63a0ee" path="res://Thundertonic/Core/SubstanceVisuals/EmptySubstanceVisual.cs" id="2_oeld7"]
+
+[sub_resource type="Resource" id="Resource_f7ubb"]
+script = ExtResource("2_oeld7")
+metadata/_custom_type_script = "uid://f8af1b63a0ee"
+
+[resource]
+script = ExtResource("2_akacu")
+SubstanceId = "thundertonic.nature:air"
+DisplayName = "Air"
+Visual = SubResource("Resource_f7ubb")
+metadata/_custom_type_script = "uid://ba0n26i13uo77"

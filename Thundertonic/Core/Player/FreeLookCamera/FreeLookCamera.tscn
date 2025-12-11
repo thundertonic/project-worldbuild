@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3 uid="uid://bc4rwmpttrk0h"]
+
+[ext_resource type="Script" uid="uid://bmv1q6ov3gyt8" path="res://Thundertonic/Core/Player/FreeLookCamera/free_look_camera.gd" id="1_cm75q"]
+
+[node name="FreeLookCamera" type="Camera3D"]
+current = true
+script = ExtResource("1_cm75q")
