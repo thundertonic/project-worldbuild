@@ -113,4 +113,19 @@ public partial class Substance : Resource
 
         return $"{ns}:{name}";
     }
+
+    /// <summary>
+    /// Arbitrarily and deterministically compares two substances.
+    /// This ensures deterministic ordering for stable material assignment across chunks,
+    /// preventing Z-fighting when multiple materials could apply to the same polygon.
+    /// </summary>
+    /// <param name="a">First substance to compare.</param>
+    /// <param name="b">Second substance to compare.</param>
+    /// <returns>
+    /// Negative if a precedes b, zero if equal, positive if a follows b.
+    /// </returns>
+    public static int ArbitraryLessThan(Substance a, Substance b)
+    {
+        return string.CompareOrdinal(a.SubstanceId, b.SubstanceId);
+    }
 }

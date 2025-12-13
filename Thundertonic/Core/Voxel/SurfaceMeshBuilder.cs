@@ -42,11 +42,10 @@ public sealed class SurfaceMeshBuilder
         var volume = new VoxelVolume(job.SampleSize);
         var origin = job.SampleOrigin;
         var size = job.SampleSize;
-        var idLookup = new List<Substance>();
-        var idMap = new Dictionary<Substance, uint>(ReferenceEqualityComparer.Instance);
         var air = container.AirSubstance;
-        var airId = RegisterSubstance(air);
-
+        
+        // First pass: collect all unique substances
+        var uniqueSubstances = new HashSet<Substance>(ReferenceEqualityComparer.Instance);
         for (int x = 0; x < size.X; x++)
         {
             for (int y = 0; y < size.Y; y++)
@@ -55,42 +54,62 @@ public sealed class SurfaceMeshBuilder
                 {
                     var global = new Vector3I(origin.X + x, origin.Y + y, origin.Z + z);
                     var substance = container.GetVoxel(global);
-                    var id = MapSubstance(substance);
-                    volume[x, y, z] = id;
+                    var key = substance ?? air;
+                    if (!ReferenceEquals(key, air) && ShouldRenderSubstance(key))
+                    {
+                        uniqueSubstances.Add(key);
+                    }
                 }
             }
         }
 
-        return new SampledVolume(volume, idLookup, airId);
+        // Sort substances by SubstanceId for stable ordering
+        var sortedSubstances = new List<Substance>(uniqueSubstances);
+        sortedSubstances.Sort(Substance.ArbitraryLessThan);
 
-        uint MapSubstance(Substance substance)
-        {
-            var key = substance ?? air;
-            if (ReferenceEquals(key, air) || !ShouldRenderSubstance(key))
-            {
-                return airId;
-            }
+        // Build ID mapping with air always at index 0
+        var idLookup = new List<Substance> { air };
+        var idMap = new Dictionary<Substance, uint>(ReferenceEqualityComparer.Instance) { [air] = 0 };
+        var airId = 0u;
 
-            if (idMap.TryGetValue(key, out var existing))
-            {
-                return existing;
-            }
-
-            return RegisterSubstance(key);
-        }
-
-        uint RegisterSubstance(Substance substanceToRegister)
+        foreach (var substance in sortedSubstances)
         {
             var id = (uint)idLookup.Count;
             if (id > volume.MaxValue)
             {
                 throw new InvalidOperationException("Sample volume substance mapping exceeded available encoding range.");
             }
-
-            idMap[substanceToRegister] = id;
-            idLookup.Add(substanceToRegister);
-            return id;
+            idMap[substance] = id;
+            idLookup.Add(substance);
         }
+
+        // Second pass: populate volume with stable IDs
+        for (int x = 0; x < size.X; x++)
+        {
+            for (int y = 0; y < size.Y; y++)
+            {
+                for (int z = 0; z < size.Z; z++)
+                {
+                    var global = new Vector3I(origin.X + x, origin.Y + y, origin.Z + z);
+                    var substance = container.GetVoxel(global);
+                    var key = substance ?? air;
+                    
+                    uint id;
+                    if (ReferenceEquals(key, air) || !ShouldRenderSubstance(key))
+                    {
+                        id = airId;
+                    }
+                    else
+                    {
+                        id = idMap[key];
+                    }
+                    
+                    volume[x, y, z] = id;
+                }
+            }
+        }
+
+        return new SampledVolume(volume, idLookup, airId);
     }
 
     private IReadOnlyList<SurfaceMeshResult> BuildFromVolume(SampledVolume sampledVolume, SurfaceMeshJob job)
