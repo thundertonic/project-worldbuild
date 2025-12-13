@@ -8,16 +8,19 @@ namespace Thundertonic.Worldbuilder.Core;
 
 /// <summary>
 /// Converts voxel data into surface meshes by sampling voxel information from a container.
+/// Handles both smooth (marching cubes) and cubic voxel meshing.
 /// </summary>
 public sealed class SurfaceMeshBuilder
 {
     private readonly float _voxelSize;
     private readonly MarchingCubesGenerator _marchingCubes;
+    private readonly CubicSurfaceMeshBuilder _cubicMesher;
 
     public SurfaceMeshBuilder(float voxelSize, int morphRadius, int smoothPasses, float normalConfidenceThreshold)
     {
         _voxelSize = Math.Max(0.001f, voxelSize);
         _marchingCubes = new MarchingCubesGenerator(_voxelSize, morphRadius, smoothPasses, normalConfidenceThreshold);
+        _cubicMesher = new CubicSurfaceMeshBuilder(_voxelSize);
     }
 
     public static int ComputeRequiredPadding(int morphRadius, int smoothPasses)
@@ -33,19 +36,31 @@ public sealed class SurfaceMeshBuilder
             throw new ArgumentNullException(nameof(container));
         }
 
-        var sampledVolume = AcquireVolume(container, job);
-        return BuildFromVolume(sampledVolume, job);
+        var (smoothVolume, cubicVolume) = AcquireVoxelVolumes(container, job);
+        var smoothResults = BuildSmoothMeshes(smoothVolume, job);
+        var cubicResults = BuildCubicMeshes(cubicVolume, job);
+
+        // Combine results
+        var combined = new List<SurfaceMeshResult>(smoothResults.Count + cubicResults.Count);
+        combined.AddRange(smoothResults);
+        combined.AddRange(cubicResults);
+
+        return combined;
     }
 
-    private SampledVolume AcquireVolume(VoxelContainer container, SurfaceMeshJob job)
+    private (SampledVolume smooth, CubicSurfaceMeshBuilder.CubicSampledVolume cubic) AcquireVoxelVolumes(
+        VoxelContainer container,
+        SurfaceMeshJob job)
     {
         var volume = new VoxelVolume(job.SampleSize);
         var origin = job.SampleOrigin;
         var size = job.SampleSize;
-        var air = container.AirSubstance;
+        var airVoxel = container.AirVoxel ?? throw new InvalidOperationException("AirVoxel not initialized.");
         
-        // First pass: collect all unique substances
+        // First pass: collect all unique voxels and substances
+        var uniqueVoxels = new HashSet<Voxel>(ReferenceEqualityComparer.Instance);
         var uniqueSubstances = new HashSet<Substance>(ReferenceEqualityComparer.Instance);
+        
         for (int x = 0; x < size.X; x++)
         {
             for (int y = 0; y < size.Y; y++)
@@ -53,37 +68,65 @@ public sealed class SurfaceMeshBuilder
                 for (int z = 0; z < size.Z; z++)
                 {
                     var global = new Vector3I(origin.X + x, origin.Y + y, origin.Z + z);
-                    var substance = container.GetVoxel(global);
-                    var key = substance ?? air;
-                    if (!ReferenceEquals(key, air) && ShouldRenderSubstance(key))
+                    var voxel = container.GetVoxelAsVoxel(global);
+                    var key = voxel ?? airVoxel;
+                    
+                    if (!ReferenceEquals(key, airVoxel))
                     {
-                        uniqueSubstances.Add(key);
+                        uniqueVoxels.Add(key);
+                        
+                        // Extract substance for smooth meshing
+                        if (key is ShapedVoxel shaped && shaped.Constituent != null && ShouldRenderSubstance(shaped.Constituent))
+                        {
+                            uniqueSubstances.Add(shaped.Constituent);
+                        }
                     }
                 }
             }
         }
 
-        // Sort substances by SubstanceId for stable ordering
+        // Sort voxels and substances for stable ordering
+        var sortedVoxels = new List<Voxel>(uniqueVoxels);
+        sortedVoxels.Sort(Voxel.ArbitraryLessThan);
+        
         var sortedSubstances = new List<Substance>(uniqueSubstances);
         sortedSubstances.Sort(Substance.ArbitraryLessThan);
 
-        // Build ID mapping with air always at index 0
-        var idLookup = new List<Substance> { air };
-        var idMap = new Dictionary<Substance, uint>(ReferenceEqualityComparer.Instance) { [air] = 0 };
+        // Build ID mappings
+        var voxelIdLookup = new List<Voxel?> { airVoxel };
+        var voxelIdMap = new Dictionary<Voxel, uint>(ReferenceEqualityComparer.Instance) { [airVoxel] = 0 };
         var airId = 0u;
+
+        foreach (var voxel in sortedVoxels)
+        {
+            var id = (uint)voxelIdLookup.Count;
+            if (id > volume.MaxValue)
+            {
+                throw new InvalidOperationException("Sample volume voxel mapping exceeded available encoding range.");
+            }
+            voxelIdMap[voxel] = id;
+            voxelIdLookup.Add(voxel);
+        }
+
+        // Build substance mapping for smooth meshing
+        var substanceIdLookup = new List<Substance> { container.AirSubstance };
+        var substanceIdMap = new Dictionary<Substance, uint>(ReferenceEqualityComparer.Instance) { [container.AirSubstance] = 0 };
 
         foreach (var substance in sortedSubstances)
         {
-            var id = (uint)idLookup.Count;
+            var id = (uint)substanceIdLookup.Count;
             if (id > volume.MaxValue)
             {
                 throw new InvalidOperationException("Sample volume substance mapping exceeded available encoding range.");
             }
-            idMap[substance] = id;
-            idLookup.Add(substance);
+            substanceIdMap[substance] = id;
+            substanceIdLookup.Add(substance);
         }
 
-        // Second pass: populate volume with stable IDs
+        // Second pass: populate volumes
+        var voxelVolume = new VoxelVolume(size);
+        var smoothVolume = new VoxelVolume(size);
+        
         for (int x = 0; x < size.X; x++)
         {
             for (int y = 0; y < size.Y; y++)
@@ -91,28 +134,41 @@ public sealed class SurfaceMeshBuilder
                 for (int z = 0; z < size.Z; z++)
                 {
                     var global = new Vector3I(origin.X + x, origin.Y + y, origin.Z + z);
-                    var substance = container.GetVoxel(global);
-                    var key = substance ?? air;
+                    var voxel = container.GetVoxelAsVoxel(global);
+                    var key = voxel ?? airVoxel;
                     
-                    uint id;
-                    if (ReferenceEquals(key, air) || !ShouldRenderSubstance(key))
-                    {
-                        id = airId;
-                    }
-                    else
-                    {
-                        id = idMap[key];
-                    }
+                    // Store voxel ID for cubic meshing
+                    uint voxelId = ReferenceEquals(key, airVoxel) ? airId : voxelIdMap[key];
+                    voxelVolume[x, y, z] = voxelId;
                     
-                    volume[x, y, z] = id;
+                    // Store substance ID for smooth meshing (only for SmoothVoxel)
+                    uint substanceId = airId;
+                    if (key is SmoothVoxel smooth && smooth.Constituent != null)
+                    {
+                        var substance = smooth.Constituent;
+                        if (ShouldRenderSubstance(substance))
+                        {
+                            substanceId = substanceIdMap[substance];
+                        }
+                    }
+                    smoothVolume[x, y, z] = substanceId;
                 }
             }
         }
 
-        return new SampledVolume(volume, idLookup, airId);
+        return (
+            new SampledVolume(smoothVolume, substanceIdLookup, airId),
+            new CubicSurfaceMeshBuilder.CubicSampledVolume(voxelVolume, voxelIdLookup, airId)
+        );
     }
 
-    private IReadOnlyList<SurfaceMeshResult> BuildFromVolume(SampledVolume sampledVolume, SurfaceMeshJob job)
+    private SampledVolume AcquireVolume(VoxelContainer container, SurfaceMeshJob job)
+    {
+        var (smoothVolume, _) = AcquireVoxelVolumes(container, job);
+        return smoothVolume;
+    }
+
+    private IReadOnlyList<SurfaceMeshResult> BuildSmoothMeshes(SampledVolume sampledVolume, SurfaceMeshJob job)
     {
         var aggregate = _marchingCubes.BuildAggregate(sampledVolume.Volume, sampledVolume.AirId);
         if (aggregate == null)
@@ -121,6 +177,30 @@ public sealed class SurfaceMeshBuilder
         }
 
         return TrimAggregateToJob(aggregate.Value, job, sampledVolume);
+    }
+
+    private IReadOnlyList<SurfaceMeshResult> BuildCubicMeshes(CubicSurfaceMeshBuilder.CubicSampledVolume cubicVolume, SurfaceMeshJob job)
+    {
+        var renderOffset = new Vector3I(job.Padding, job.Padding, job.Padding);
+        var cubicResults = _cubicMesher.Build(cubicVolume, renderOffset);
+        
+        var results = new List<SurfaceMeshResult>(cubicResults.Count);
+        foreach (var cubicResult in cubicResults)
+        {
+            var buffers = new SurfaceMeshBuffers(
+                cubicResult.Buffers.Vertices,
+                cubicResult.Buffers.Normals,
+                cubicResult.Buffers.Indices);
+            
+            results.Add(new SurfaceMeshResult(cubicResult.Substance, buffers));
+        }
+        
+        return results;
+    }
+
+    private IReadOnlyList<SurfaceMeshResult> BuildFromVolume(SampledVolume sampledVolume, SurfaceMeshJob job)
+    {
+        return BuildSmoothMeshes(sampledVolume, job);
     }
 
     private IReadOnlyList<SurfaceMeshResult> TrimAggregateToJob(SurfaceMeshAggregate aggregate, SurfaceMeshJob job, SampledVolume sample)

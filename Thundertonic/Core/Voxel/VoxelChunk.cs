@@ -22,8 +22,8 @@ public partial class VoxelChunk : Node3D
     private List<ArrayMesh>? _meshes;
     private VoxelContainer? _container;
     private bool _initialized;
-    private Dictionary<Substance, uint>? _substanceToIndex;
-    private List<Substance?>? _indexToSubstance;
+    private Dictionary<Voxel, uint>? _voxelToIndex;
+    private List<Voxel?>? _indexToVoxel;
 
     public Vector3I Origin { get; private set; }
     public Vector3I Size { get; private set; }
@@ -47,7 +47,7 @@ public partial class VoxelChunk : Node3D
 
     public VoxelContainer? GetContainer() => _container;
 
-    public void EnsureLoaded(Func<Vector3I, Substance> sampler)
+    public void EnsureLoaded(Func<Vector3I, Voxel> sampler)
     {
         if (!_initialized)
         {
@@ -67,8 +67,8 @@ public partial class VoxelChunk : Node3D
             }
 
             _volume = new VoxelVolume(Size);
-            _substanceToIndex = new Dictionary<Substance, uint>();
-            _indexToSubstance = new();
+            _voxelToIndex = new Dictionary<Voxel, uint>();
+            _indexToVoxel = new();
             var volume = _volume;
             var origin = Origin;
 
@@ -79,13 +79,13 @@ public partial class VoxelChunk : Node3D
                     for (int lz = 0; lz < Size.Z; lz++)
                     {
                         var global = new Vector3I(origin.X + lx, origin.Y + ly, origin.Z + lz);
-                        var sampled = sampler(global) ?? _container?.AirSubstance;
+                        var sampled = sampler(global) ?? _container?.AirVoxel;
                         if (sampled == null)
                         {
-                            throw new InvalidOperationException("Sampler returned a null substance and no fallback is available.");
+                            throw new InvalidOperationException("Sampler returned a null voxel and no fallback is available.");
                         }
 
-                        volume[lx, ly, lz] = MapSubstanceLocked(sampled, volume);
+                        volume[lx, ly, lz] = MapVoxelLocked(sampled, volume);
                     }
                 }
             }
@@ -94,7 +94,7 @@ public partial class VoxelChunk : Node3D
         }
     }
 
-    public Substance GetVoxel(Vector3I localPosition, Func<Vector3I, Substance> sampler)
+    public Voxel GetVoxel(Vector3I localPosition, Func<Vector3I, Voxel> sampler)
     {
         if (localPosition.X >= 0 && localPosition.X < Size.X &&
             localPosition.Y >= 0 && localPosition.Y < Size.Y &&
@@ -102,25 +102,25 @@ public partial class VoxelChunk : Node3D
         {
             lock (_stateLock)
             {
-                if (_volume != null && _indexToSubstance != null)
+                if (_volume != null && _indexToVoxel != null)
                 {
                     var id = _volume[localPosition.X, localPosition.Y, localPosition.Z];
-                    return ResolveSubstanceLocked(id);
+                    return ResolveVoxelLocked(id);
                 }
             }
         }
 
         var global = Origin + localPosition;
-        var fallback = sampler(global) ?? _container?.AirSubstance;
+        var fallback = sampler(global) ?? _container?.AirVoxel;
         if (fallback == null)
         {
-            throw new InvalidOperationException("Sampler returned a null substance and no fallback substance is available.");
+            throw new InvalidOperationException("Sampler returned a null voxel and no fallback voxel is available.");
         }
 
         return fallback;
     }
 
-    public bool SetVoxel(Vector3I localPosition, Substance substance)
+    public bool SetVoxel(Vector3I localPosition, Voxel voxel)
     {
         if (localPosition.X < 0 || localPosition.X >= Size.X ||
             localPosition.Y < 0 || localPosition.Y >= Size.Y ||
@@ -129,9 +129,9 @@ public partial class VoxelChunk : Node3D
             return false;
         }
 
-        if (substance == null)
+        if (voxel == null)
         {
-            throw new ArgumentNullException(nameof(substance));
+            throw new ArgumentNullException(nameof(voxel));
         }
 
         lock (_stateLock)
@@ -141,7 +141,7 @@ public partial class VoxelChunk : Node3D
                 return false;
             }
 
-            var encoded = MapSubstanceLocked(substance, _volume);
+            var encoded = MapVoxelLocked(voxel, _volume);
             var current = _volume[localPosition.X, localPosition.Y, localPosition.Z];
             if (current == encoded)
             {
@@ -275,8 +275,8 @@ public partial class VoxelChunk : Node3D
             ClearPhysicsLocked();
             ClearMeshInstancesLocked();
             _meshes = null;
-            _substanceToIndex = null;
-            _indexToSubstance = null;
+            _voxelToIndex = null;
+            _indexToVoxel = null;
             State = ChunkState.Loaded;
         }
 
@@ -297,8 +297,8 @@ public partial class VoxelChunk : Node3D
             ClearMeshInstancesLocked();
             _meshes = null;
             _volume = null;
-            _substanceToIndex = null;
-            _indexToSubstance = null;
+            _voxelToIndex = null;
+            _indexToVoxel = null;
             State = ChunkState.Unloaded;
         }
 
@@ -346,59 +346,59 @@ public partial class VoxelChunk : Node3D
         }
     }
 
-    private uint MapSubstanceLocked(Substance substance, VoxelVolume volume)
+    private uint MapVoxelLocked(Voxel voxel, VoxelVolume volume)
     {
-        _substanceToIndex ??= new Dictionary<Substance, uint>();
-        _indexToSubstance ??= new();
+        _voxelToIndex ??= new Dictionary<Voxel, uint>();
+        _indexToVoxel ??= new();
 
-        if (_substanceToIndex.TryGetValue(substance, out var existing))
+        if (_voxelToIndex.TryGetValue(voxel, out var existing))
         {
             return existing;
         }
 
-        if (_indexToSubstance.Count > volume.MaxValue)
+        if (_indexToVoxel.Count > volume.MaxValue)
         {
-            throw new InvalidOperationException("Chunk substance mapping exceeded available encoding range.");
+            throw new InvalidOperationException("Chunk voxel mapping exceeded available encoding range.");
         }
 
-        if (_indexToSubstance.Count >= int.MaxValue)
+        if (_indexToVoxel.Count >= int.MaxValue)
         {
-            throw new InvalidOperationException("Chunk substance mapping exceeded supported limit.");
+            throw new InvalidOperationException("Chunk voxel mapping exceeded supported limit.");
         }
 
-        var id = (uint)_indexToSubstance.Count;
-        _substanceToIndex[substance] = id;
-        _indexToSubstance.Add(substance);
+        var id = (uint)_indexToVoxel.Count;
+        _voxelToIndex[voxel] = id;
+        _indexToVoxel.Add(voxel);
 
         return id;
     }
 
-    private Substance ResolveSubstanceLocked(uint id)
+    private Voxel ResolveVoxelLocked(uint id)
     {
-        if (_indexToSubstance == null)
+        if (_indexToVoxel == null)
         {
-            throw new InvalidOperationException("Chunk has no substance mapping.");
+            throw new InvalidOperationException("Chunk has no voxel mapping.");
         }
 
-        if (id >= (uint)_indexToSubstance.Count)
+        if (id >= (uint)_indexToVoxel.Count)
         {
-            throw new InvalidOperationException($"Unknown substance id {id} encountered.");
+            throw new InvalidOperationException($"Unknown voxel id {id} encountered.");
         }
 
-        var substance = _indexToSubstance[(int)id];
-        if (substance != null)
+        var voxel = _indexToVoxel[(int)id];
+        if (voxel != null)
         {
-            return substance;
+            return voxel;
         }
 
-        var fallback = _container?.AirSubstance;
+        var fallback = _container?.AirVoxel;
         if (fallback == null)
         {
-            throw new InvalidOperationException($"Substance index {id} is null and no fallback substance is available.");
+            throw new InvalidOperationException($"Voxel index {id} is null and no fallback voxel is available.");
         }
 
-        GD.PushWarning($"Substance at index {id} was null; using fallback '{fallback.SubstanceId}'.");
-        _indexToSubstance[(int)id] = fallback;
+        GD.PushWarning($"Voxel at index {id} was null; using fallback '{fallback.VoxelId}'.");
+        _indexToVoxel[(int)id] = fallback;
         return fallback;
     }
 }

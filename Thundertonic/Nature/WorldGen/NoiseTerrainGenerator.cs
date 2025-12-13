@@ -15,6 +15,9 @@ public sealed class NoiseTerrainGenerator
     private readonly Substance _surfaceSubstance;
     private readonly Substance _undergroundSubstance;
     private readonly int[,] _heightMap;
+    private readonly SmoothVoxel _airVoxel;
+    private readonly SmoothVoxel _surfaceVoxel;
+    private readonly SmoothVoxel _undergroundVoxel;
 
     public NoiseTerrainGenerator(
         NoiseTexture2D noiseTexture,
@@ -44,6 +47,28 @@ public sealed class NoiseTerrainGenerator
         _surfaceSubstance = surfaceSubstance ?? throw new ArgumentNullException(nameof(surfaceSubstance));
         _undergroundSubstance = undergroundSubstance ?? throw new ArgumentNullException(nameof(undergroundSubstance));
 
+        // Create SmoothVoxel instances for each substance type
+        _airVoxel = new SmoothVoxel
+        {
+            VoxelId = $"generated:{airSubstance.SubstanceId}",
+            DisplayName = $"Smooth {airSubstance.DisplayName}",
+            Constituent = airSubstance
+        };
+
+        _surfaceVoxel = new SmoothVoxel
+        {
+            VoxelId = $"generated:{surfaceSubstance.SubstanceId}",
+            DisplayName = $"Smooth {surfaceSubstance.DisplayName}",
+            Constituent = surfaceSubstance
+        };
+
+        _undergroundVoxel = new SmoothVoxel
+        {
+            VoxelId = $"generated:{undergroundSubstance.SubstanceId}",
+            DisplayName = $"Smooth {undergroundSubstance.DisplayName}",
+            Constituent = undergroundSubstance
+        };
+
         _heightMap = BuildHeightMap(noiseTexture);
     }
 
@@ -69,38 +94,40 @@ public sealed class NoiseTerrainGenerator
         return map;
     }
 
-    public Substance SampleVoxel(Vector3I position) => SampleVoxel(position.X, position.Y, position.Z);
+    public Voxel SampleVoxel(Vector3I position) => SampleVoxel(position.X, position.Y, position.Z);
 
     public string SampleVoxelId(Vector3I position) => SampleVoxelId(position.X, position.Y, position.Z);
 
-    public Substance SampleVoxel(int globalX, int globalY, int globalZ)
+    public Voxel SampleVoxel(int globalX, int globalY, int globalZ)
     {
         if (globalX < 0 || globalZ < 0 || globalX >= _worldSize.X || globalZ >= _worldSize.Y)
         {
-            return _airSubstance;
+            return _airVoxel;
         }
 
         if (globalY < 0 || globalY >= _worldHeight)
         {
-            return _airSubstance;
+            return _airVoxel;
         }
 
         var height = _heightMap[globalX, globalZ];
         if (globalY > height)
         {
-            return _airSubstance;
+            return _airVoxel;
         }
 
         if (globalY > height - 1)
         {
-            return _surfaceSubstance;
+            return _surfaceVoxel;
         }
 
-        return _undergroundSubstance;
+        return _undergroundVoxel;
     }
 
     public string SampleVoxelId(int globalX, int globalY, int globalZ)
     {
-        return SampleVoxel(globalX, globalY, globalZ).SubstanceId;
+        return SampleVoxel(globalX, globalY, globalZ).VoxelId;
     }
+
+    public Voxel AirVoxel => _airVoxel;
 }

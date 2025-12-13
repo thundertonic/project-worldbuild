@@ -70,9 +70,14 @@ public partial class VoxelContainer : Node3D
     internal Substance AirSubstance => RequireSubstance(AirSubstanceResource, "air");
     internal Substance SurfaceSubstance => RequireSubstance(SurfaceSubstanceResource, "surface");
     internal Substance UndergroundSubstance => RequireSubstance(UndergroundSubstanceResource, "underground");
+    internal Voxel? AirVoxel { get; private set; }
 
     public override void _Ready()
     {
+        // Initialize registries
+        SubstanceRegistry.EnsureInitialized(GetTree(), enableHotReload: !Engine.IsEditorHint());
+        VoxelRegistry.EnsureInitialized(GetTree(), enableHotReload: !Engine.IsEditorHint());
+
         RebuildMaterialMap();
         // Set up the remesh timer
         _remeshTimer = GetNode<Timer>(RemeshTimerPath);
@@ -167,6 +172,8 @@ public partial class VoxelContainer : Node3D
                 airSubstance,
                 surfaceSubstance,
                 undergroundSubstance);
+            
+            AirVoxel = _terrainGenerator.AirVoxel;
         }
         catch (Exception ex)
         {
@@ -352,21 +359,32 @@ public partial class VoxelContainer : Node3D
 
     public Substance GetVoxel(Vector3I globalPosition)
     {
+        var voxel = GetVoxelAsVoxel(globalPosition);
+        if (voxel is ShapedVoxel shaped && shaped.Constituent != null)
+        {
+            return shaped.Constituent;
+        }
+
+        return AirSubstance;
+    }
+
+    internal Voxel GetVoxelAsVoxel(Vector3I globalPosition)
+    {
         var generator = _terrainGenerator;
         if (generator == null || _worldBounds.IsEmpty)
         {
-            return AirSubstance;
+            return AirVoxel ?? throw new InvalidOperationException("AirVoxel is not initialized.");
         }
 
         if (!IsInsideWorld(globalPosition))
         {
-            return AirSubstance;
+            return AirVoxel!;
         }
 
         var chunkOrigin = ComputeChunkOrigin(globalPosition);
         if (!_chunks.TryGetValue(chunkOrigin, out var chunk))
         {
-            return AirSubstance;
+            return AirVoxel!;
         }
 
         chunk.EnsureLoaded(generator.SampleVoxel);
@@ -455,13 +473,13 @@ public partial class VoxelContainer : Node3D
     }
 
     /// <summary>
-    /// Fills a sphere of voxels centered at the given world position with the specified material.
+    /// Fills a sphere of voxels centered at the given world position with the specified voxel type.
     /// </summary>
-    public void FillSphere(Vector3 worldPosition, float radius, Substance substance)
+    public void FillSphere(Vector3 worldPosition, float radius, Voxel voxel)
     {
-        if (substance == null)
+        if (voxel == null)
         {
-            GD.PushWarning("FillSphere called with null substance.");
+            GD.PushWarning("FillSphere called with null voxel.");
             return;
         }
 
@@ -470,7 +488,7 @@ public partial class VoxelContainer : Node3D
             return;
         }
 
-        GD.Print($"FillSphere called with parameters: worldPosition={worldPosition}, radius={radius}, substance={substance.DisplayName}");
+        GD.Print($"FillSphere called with parameters: worldPosition={worldPosition}, radius={radius}, voxel={voxel.DisplayName}");
 
         // Convert world position to the container's local space before sampling voxels
         var localCenter = ToLocal(worldPosition);
@@ -528,7 +546,7 @@ public partial class VoxelContainer : Node3D
                     }
 
                     var localPosition = voxelCoord - chunk.Origin;
-                    if (!chunk.SetVoxel(localPosition, substance))
+                    if (!chunk.SetVoxel(localPosition, voxel))
                     {
                         continue;
                     }
@@ -751,6 +769,36 @@ public partial class VoxelContainer : Node3D
 
             _substanceMaterialMap[binding.Substance] = binding.Material;
         }
+    }
+
+    internal Material? ResolveMaterial(Voxel voxel)
+    {
+        if (voxel == null)
+        {
+            return null;
+        }
+
+        // Extract substance from ShapedVoxel if applicable
+        Substance? substance = null;
+        if (voxel is ShapedVoxel shapedVoxel)
+        {
+            substance = shapedVoxel.Constituent;
+        }
+
+        if (substance != null)
+        {
+            if (_substanceMaterialMap.TryGetValue(substance, out var material) && material != null)
+            {
+                return material;
+            }
+
+            if (substance.Visual is MeshSubstanceVisual meshVisual)
+            {
+                return meshVisual.Material;
+            }
+        }
+
+        return null;
     }
 
     private Material? ResolveMaterial(Substance substance)
