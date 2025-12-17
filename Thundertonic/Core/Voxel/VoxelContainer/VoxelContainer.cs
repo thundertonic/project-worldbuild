@@ -19,12 +19,7 @@ public partial class VoxelContainer : Node3D
     [Export(PropertyHint.Range, "0,1,0.001")] public float NormalConfidenceThreshold { get; set; } = 0.3f;
     [Export] public Vector2I WorldFootprint { get; set; } = new(128, 128);
     [Export(PropertyHint.Range, "8,256,1")] public int WorldHeight { get; set; } = 64;
-    [Export(PropertyHint.Range, "0,256,0.1")] public float TerrainMinHeight { get; set; } = 10.0f;
-    [Export(PropertyHint.Range, "0,256,0.1")] public float TerrainMaxHeight { get; set; } = 20.0f;
-    [Export] public NoiseTexture2D? HeightMapTexture { get; set; }
-    [Export(PropertyHint.ResourceType, nameof(Substance))] public Substance? AirSubstanceResource { get; set; }
-    [Export(PropertyHint.ResourceType, nameof(Substance))] public Substance? SurfaceSubstanceResource { get; set; }
-    [Export(PropertyHint.ResourceType, nameof(Substance))] public Substance? UndergroundSubstanceResource { get; set; }
+    [Export(PropertyHint.ResourceType, nameof(VoxelGenerator))] public VoxelGenerator? Generator { get; set; }
     [Export] public Godot.Collections.Array<SubstanceMaterialBinding> SubstanceMaterials { get; set; } = new();
 
     private float _remeshTickInterval = 0.1f;
@@ -55,7 +50,7 @@ public partial class VoxelContainer : Node3D
     }
 
     private Node3D? _meshRoot;
-    private NoiseTerrainGenerator? _terrainGenerator;
+    private VoxelGenerator? _generator;
     private SurfaceMeshBuilder? _meshBuilder;
     private readonly ConcurrentQueue<ChunkBuildResult> _completedChunks = new();
     private readonly List<Task> _activeGenerationTasks = new();
@@ -67,10 +62,9 @@ public partial class VoxelContainer : Node3D
     private int _generationVersion;
     private Vector3I _worldSize = Vector3I.Zero;
     private IntAabb _worldBounds = IntAabb.Empty;
-    internal Substance AirSubstance => RequireSubstance(AirSubstanceResource, "air");
-    internal Substance SurfaceSubstance => RequireSubstance(SurfaceSubstanceResource, "surface");
-    internal Substance UndergroundSubstance => RequireSubstance(UndergroundSubstanceResource, "underground");
     internal Voxel? AirVoxel { get; private set; }
+    internal Substance AirSubstance => ExtractSubstance(AirVoxel)
+        ?? throw new InvalidOperationException("Air voxel does not provide a constituent substance.");
 
     public override void _Ready()
     {
@@ -89,6 +83,18 @@ public partial class VoxelContainer : Node3D
         {
             Rebuild();
         }
+    }
+
+    public override string[] _GetConfigurationWarnings()
+    {
+        var warnings = new List<string>();
+
+        if (Generator == null)
+        {
+            warnings.Add("Assign a VoxelGenerator resource to generate voxel content.");
+        }
+
+        return warnings.ToArray();
     }
 
     public override void _ExitTree()
@@ -141,43 +147,26 @@ public partial class VoxelContainer : Node3D
         EnsureMeshRoot();
         ClearMeshRoot();
 
-        if (!TryGetConfiguredSubstances(out var airSubstance, out var surfaceSubstance, out var undergroundSubstance))
-        {
-            return;
-        }
-
-        if (HeightMapTexture == null)
-        {
-            GD.PushWarning("HeightMapTexture is not assigned; skipping generation.");
-            return;
-        }
-
-        if (TerrainMaxHeight < TerrainMinHeight)
-        {
-            (TerrainMinHeight, TerrainMaxHeight) = (TerrainMaxHeight, TerrainMinHeight);
-        }
-
         var worldHeight = Math.Max(1, WorldHeight);
         var footprint = new Vector2I(Math.Max(1, WorldFootprint.X), Math.Max(1, WorldFootprint.Y));
         var worldSize = new Vector3I(footprint.X, worldHeight, footprint.Y);
 
+        var generator = Generator;
+        if (generator == null)
+        {
+            GD.PushWarning("VoxelGenerator is not assigned; skipping generation.");
+            return;
+        }
+
         try
         {
-            _terrainGenerator = new NoiseTerrainGenerator(
-                HeightMapTexture,
-                footprint,
-                worldHeight,
-                TerrainMinHeight,
-                TerrainMaxHeight,
-                airSubstance,
-                surfaceSubstance,
-                undergroundSubstance);
-            
-            AirVoxel = _terrainGenerator.AirVoxel;
+            generator.Initialize(this, worldSize);
+            _generator = generator;
+            AirVoxel = generator.AirVoxel;
         }
         catch (Exception ex)
         {
-            GD.PushError($"Failed to initialize terrain generator: {ex.Message}");
+            GD.PushError($"Failed to initialize voxel generator: {ex.Message}");
             return;
         }
 
@@ -203,8 +192,9 @@ public partial class VoxelContainer : Node3D
     private void ResetGenerationState()
     {
         _isGenerating = false;
-        _terrainGenerator = null;
+        _generator = null;
         _meshBuilder = null;
+        AirVoxel = null;
         _activeGenerationTasks.Clear();
         while (_completedChunks.TryDequeue(out _))
         {
@@ -313,18 +303,19 @@ public partial class VoxelContainer : Node3D
         chunk.Position = ToVector3(chunk.Origin) * VoxelSize;
 
         var arrayMeshes = new List<ArrayMesh>();
+        var defaultSubstance = ExtractSubstance(AirVoxel);
 
         foreach (var meshResult in result.Meshes)
         {
-            var substance = meshResult.Substance ?? AirSubstance;
-            var label = string.IsNullOrWhiteSpace(substance.DisplayName)
-                ? substance.GetType().Name
+            var substance = meshResult.Substance ?? defaultSubstance;
+            var label = substance == null || string.IsNullOrWhiteSpace(substance.DisplayName)
+                ? (meshResult.Substance?.GetType().Name ?? "Air")
                 : substance.DisplayName;
 
             var meshInstance = new MeshInstance3D { Name = $"Substance_{label}" };
             var arrayMesh = CreateArrayMesh(meshResult.Buffers);
 
-            var material = ResolveMaterial(substance);
+            var material = substance != null ? ResolveMaterial(substance) : null;
             if (material != null)
             {
                 arrayMesh.SurfaceSetMaterial(0, material);
@@ -360,17 +351,14 @@ public partial class VoxelContainer : Node3D
     public Substance GetVoxel(Vector3I globalPosition)
     {
         var voxel = GetVoxelAsVoxel(globalPosition);
-        if (voxel is ShapedVoxel shaped && shaped.Constituent != null)
-        {
-            return shaped.Constituent;
-        }
-
-        return AirSubstance;
+        return ExtractSubstance(voxel)
+            ?? ExtractSubstance(AirVoxel)
+            ?? throw new InvalidOperationException("Air voxel does not provide a constituent substance.");
     }
 
     internal Voxel GetVoxelAsVoxel(Vector3I globalPosition)
     {
-        var generator = _terrainGenerator;
+        var generator = _generator;
         if (generator == null || _worldBounds.IsEmpty)
         {
             return AirVoxel ?? throw new InvalidOperationException("AirVoxel is not initialized.");
@@ -515,7 +503,7 @@ public partial class VoxelContainer : Node3D
         }
 
         var dirtyChunks = new HashSet<VoxelChunk>();
-        var generator = _terrainGenerator;
+        var generator = _generator;
 
         for (int x = expandedBounds.Min.X; x <= expandedBounds.Max.X; x++)
         {
@@ -821,31 +809,9 @@ public partial class VoxelContainer : Node3D
         return null;
     }
 
-    private static Substance RequireSubstance(Substance? substance, string role)
+    private static Substance? ExtractSubstance(Voxel? voxel)
     {
-        if (substance == null)
-        {
-            throw new InvalidOperationException($"Required {role} substance is not assigned.");
-        }
-
-        return substance;
-    }
-
-    private bool TryGetConfiguredSubstances(out Substance air, out Substance surface, out Substance underground)
-    {
-        try
-        {
-            air = AirSubstance;
-            surface = SurfaceSubstance;
-            underground = UndergroundSubstance;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            GD.PushError(ex.Message);
-            air = surface = underground = null!;
-            return false;
-        }
+        return voxel is ShapedVoxel shaped ? shaped.Constituent : null;
     }
 
     private sealed class ChunkBuildResult

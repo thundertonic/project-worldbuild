@@ -1,43 +1,74 @@
-[gd_scene load_steps=8 format=3 uid="uid://be420ska32xda"]
+[gd_scene load_steps=18 format=3 uid="uid://be420ska32xda"]
 
 [ext_resource type="PackedScene" uid="uid://b4dl2ksx5w2lc" path="res://Thundertonic/Core/Voxel/VoxelContainer/VoxelContainer.tscn" id="1_ql80f"]
 [ext_resource type="PackedScene" uid="uid://bc4rwmpttrk0h" path="res://Thundertonic/Core/Player/FreeLookCamera/FreeLookCamera.tscn" id="2_xtv3e"]
-[ext_resource type="Resource" uid="uid://cexqsejntta86" path="res://Thundertonic/Nature/Substances/Air.tres" id="3_vuccx"]
-[ext_resource type="Resource" uid="uid://bih5ejxtsd22m" path="res://Thundertonic/Nature/Substances/Grass/Grass.tres" id="4_h5vln"]
-[ext_resource type="Resource" uid="uid://bbaabygd4elyr" path="res://Thundertonic/Nature/Substances/Stone/Stone.tres" id="5_grx2w"]
+[ext_resource type="Script" uid="uid://dictd1x3c5psy" path="res://Thundertonic/Nature/WorldGen/NoiseTerrainGenerator.cs" id="3_m5bdd"]
+[ext_resource type="Script" uid="uid://b73jlx6olomgw" path="res://Thundertonic/Core/Voxel/SmoothVoxel.cs" id="4_i1nc0"]
+[ext_resource type="Resource" uid="uid://bih5ejxtsd22m" path="res://Thundertonic/Nature/Substances/Grass/Grass.tres" id="6_b5b1h"]
+[ext_resource type="Resource" uid="uid://bbaabygd4elyr" path="res://Thundertonic/Nature/Substances/Stone/Stone.tres" id="8_y4svv"]
+[ext_resource type="Script" uid="uid://gg75wrn7ew5v" path="res://Thundertonic/Core/Voxel/CubeVoxel.cs" id="9_n4h4q"]
 
-[sub_resource type="Sky" id="Sky_h5vln"]
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_emib8"]
+sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
 
-[sub_resource type="Environment" id="Environment_grx2w"]
+[sub_resource type="Sky" id="Sky_i1nc0"]
+sky_material = SubResource("ProceduralSkyMaterial_emib8")
+
+[sub_resource type="Environment" id="Environment_b5b1h"]
 background_mode = 2
-sky = SubResource("Sky_h5vln")
+sky = SubResource("Sky_i1nc0")
 tonemap_mode = 2
+ssao_enabled = true
 glow_enabled = true
-fog_enabled = true
-fog_light_color = Color(0.19185355, 0.5811292, 0.83810985, 1)
-fog_density = 0.0
-fog_sky_affect = 0.0
-fog_height = 80.0
-fog_height_density = 0.05
-fog_depth_begin = 3.0
+
+[sub_resource type="Resource" id="Resource_grx2w"]
+script = ExtResource("9_n4h4q")
+Constituent = ExtResource("6_b5b1h")
+metadata/_custom_type_script = "uid://gg75wrn7ew5v"
+
+[sub_resource type="Gradient" id="Gradient_onhac"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_emib8"]
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_i1nc0"]
+noise = SubResource("FastNoiseLite_emib8")
+color_ramp = SubResource("Gradient_onhac")
+
+[sub_resource type="Resource" id="Resource_onhac"]
+script = ExtResource("9_n4h4q")
+Constituent = ExtResource("6_b5b1h")
+metadata/_custom_type_script = "uid://gg75wrn7ew5v"
+
+[sub_resource type="Resource" id="Resource_emib8"]
+script = ExtResource("4_i1nc0")
+Constituent = ExtResource("8_y4svv")
+metadata/_custom_type_script = "uid://b73jlx6olomgw"
+
+[sub_resource type="Resource" id="Resource_ommk4"]
+script = ExtResource("3_m5bdd")
+HeightMapTexture = SubResource("NoiseTexture2D_i1nc0")
+TerrainMaxHeight = 52.0
+AirVoxelResource = SubResource("Resource_grx2w")
+SurfaceVoxelResource = SubResource("Resource_onhac")
+UndergroundVoxelResource = SubResource("Resource_emib8")
+metadata/_custom_type_script = "uid://dictd1x3c5psy"
 
 [node name="Game" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_b5b1h")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
 shadow_enabled = true
-
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
-environment = SubResource("Environment_grx2w")
 
 [node name="FreeLookCamera" parent="." instance=ExtResource("2_xtv3e")]
 
 [node name="World" type="Node3D" parent="."]
 
 [node name="VoxelContainer" parent="World" instance=ExtResource("1_ql80f")]
-AirSubstanceResource = ExtResource("3_vuccx")
-SurfaceSubstanceResource = ExtResource("4_h5vln")
-UndergroundSubstanceResource = ExtResource("5_grx2w")
+Generator = SubResource("Resource_ommk4")
 
 [node name="Camera3D" type="Camera3D" parent="."]
 transform = Transform3D(-4.371139e-08, 1, 4.371139e-08, 0, -4.371139e-08, 1, 1, 4.371139e-08, 1.9106855e-15, 303.316, 80, 371.336)

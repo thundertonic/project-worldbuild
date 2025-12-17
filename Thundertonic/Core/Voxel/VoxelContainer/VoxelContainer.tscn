@@ -1,6 +1,10 @@
-[gd_scene load_steps=5 format=3 uid="uid://b4dl2ksx5w2lc"]
+[gd_scene load_steps=9 format=3 uid="uid://b4dl2ksx5w2lc"]
 
 [ext_resource type="Script" uid="uid://b3txv1cajw03b" path="res://Thundertonic/Core/Voxel/VoxelContainer/VoxelContainer.cs" id="1_ri2py"]
+[ext_resource type="Script" uid="uid://ceygnq2qfvmc7" path="res://Thundertonic/Nature/WorldGen/NoiseTerrainGenerator.cs" id="2_r8eyq"]
+[ext_resource type="Resource" uid="uid://cnqh3gv6jnf73" path="res://Thundertonic/Nature/Voxels/AirVoxel.tres" id="3_vuccx"]
+[ext_resource type="Resource" uid="uid://bnyb3bh2dcyl4" path="res://Thundertonic/Nature/Voxels/GrassVoxel.tres" id="4_h5vln"]
+[ext_resource type="Resource" uid="uid://dj22gqy5awc8o" path="res://Thundertonic/Nature/Voxels/StoneVoxel.tres" id="5_grx2w"]
 
 [sub_resource type="Gradient" id="Gradient_qto5f"]
 
@@ -11,13 +15,20 @@ frequency = 0.005
 noise = SubResource("FastNoiseLite_4cigq")
 color_ramp = SubResource("Gradient_qto5f")
 
+[sub_resource type="Resource" id="NoiseTerrainGenerator_vgen"]
+script = ExtResource("2_r8eyq")
+HeightMapTexture = SubResource("NoiseTexture2D_f6bub")
+TerrainMinHeight = 1.0
+TerrainMaxHeight = 128.0
+AirVoxelResource = ExtResource("3_vuccx")
+SurfaceVoxelResource = ExtResource("4_h5vln")
+UndergroundVoxelResource = ExtResource("5_grx2w")
+
 [node name="VoxelContainer" type="Node3D"]
 script = ExtResource("1_ri2py")
 WorldFootprint = Vector2i(512, 512)
 WorldHeight = 128
-TerrainMinHeight = 1.0
-TerrainMaxHeight = 128.0
-HeightMapTexture = SubResource("NoiseTexture2D_f6bub")
+Generator = SubResource("NoiseTerrainGenerator_vgen")
 RemeshTimerPath = NodePath("TickTimer")
 
 [node name="TickTimer" type="Timer" parent="."]

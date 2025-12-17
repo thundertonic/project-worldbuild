@@ -7,7 +7,7 @@ using System.Collections.Generic;
 namespace Thundertonic.Worldbuilder.Core;
 
 /// <summary>
-/// Builds cubic voxel meshes with greedy face merging for CubeVoxel,
+/// Builds cubic voxel meshes (no greedy merging) for CubeVoxel,
 /// and simple face emission for ChamferVoxel.
 /// </summary>
 public sealed class CubicSurfaceMeshBuilder
@@ -23,7 +23,10 @@ public sealed class CubicSurfaceMeshBuilder
     /// Builds cubic meshes from a voxel volume sampled from the container.
     /// Returns per-substance mesh results.
     /// </summary>
-    public IReadOnlyList<CubicMeshResult> Build(CubicSampledVolume sampledVolume, Vector3I renderOffset)
+    public IReadOnlyList<CubicMeshResult> Build(
+        CubicSampledVolume sampledVolume,
+        Vector3I renderOffset,
+        Vector3I renderSize)
     {
         var results = new List<CubicMeshResult>();
 
@@ -34,12 +37,22 @@ public sealed class CubicSurfaceMeshBuilder
         var idToVoxel = sampledVolume.IdToVoxel;
         var size = volume.Size;
 
+        var renderMax = renderOffset + renderSize;
+
         for (int x = 0; x < size.X; x++)
         {
             for (int y = 0; y < size.Y; y++)
             {
                 for (int z = 0; z < size.Z; z++)
                 {
+                    // Only emit faces for voxels inside the render region
+                    if (x < renderOffset.X || x >= renderMax.X ||
+                        y < renderOffset.Y || y >= renderMax.Y ||
+                        z < renderOffset.Z || z >= renderMax.Z)
+                    {
+                        continue;
+                    }
+
                     var id = volume[x, y, z];
                     if (id == sampledVolume.AirId || id >= idToVoxel.Count)
                     {
@@ -80,14 +93,14 @@ public sealed class CubicSurfaceMeshBuilder
             var buffers = new MeshBuffers();
 
             // Separate cubes from other shapes
-            var cubes = new List<Vector3I>();
+            var cubes = new List<(Vector3I pos, CubeVoxel cube)>();
             var others = new List<(Vector3I pos, Voxel voxel)>();
 
             foreach (var (pos, voxel) in voxelList)
             {
-                if (voxel is CubeVoxel)
+                if (voxel is CubeVoxel cube)
                 {
-                    cubes.Add(pos);
+                    cubes.Add((pos, cube));
                 }
                 else
                 {
@@ -95,10 +108,12 @@ public sealed class CubicSurfaceMeshBuilder
                 }
             }
 
-            // Greedy mesh cubes
-            if (cubes.Count > 0)
+            var isCurrentTransparent = substance.Visual is MeshSubstanceVisual mv && mv.IsTransparent;
+
+            // Per-face emission for cubes (no greedy merge)
+            foreach (var (pos, cube) in cubes)
             {
-                GreedyMeshCubes(cubes, sampledVolume, substance, buffers, renderOffset);
+                EmitCubeFaces(pos, cube, substance, isCurrentTransparent, sampledVolume, buffers, renderOffset);
             }
 
             // Simple face emission for other shapes (chamfers, etc.)
@@ -119,223 +134,129 @@ public sealed class CubicSurfaceMeshBuilder
         return results;
     }
 
-    private void GreedyMeshCubes(
-        List<Vector3I> cubes,
-        CubicSampledVolume sampledVolume,
-        Substance substance,
-        MeshBuffers buffers,
-        Vector3I renderOffset)
+    private bool ShouldOcclude(Substance currentSubstance, bool currentIsTransparent, CubicSampledVolume sampledVolume, Vector3I pos)
     {
-        var volume = sampledVolume.Volume;
-        var size = volume.Size;
-        var voxelSet = new HashSet<Vector3I>(cubes);
-
-        // Check if a voxel at position is a cube of the same substance
-        bool IsCubeSameSubstance(Vector3I pos)
+        if (currentIsTransparent)
         {
-            if (pos.X < 0 || pos.Y < 0 || pos.Z < 0 ||
-                pos.X >= size.X || pos.Y >= size.Y || pos.Z >= size.Z)
-            {
-                return false;
-            }
-
-            var id = volume[pos.X, pos.Y, pos.Z];
-            if (id == sampledVolume.AirId || id >= sampledVolume.IdToVoxel.Count)
-            {
-                return false;
-            }
-
-            var voxel = sampledVolume.IdToVoxel[(int)id];
-            if (voxel is not CubeVoxel)
-            {
-                return false;
-            }
-
-            if (voxel is ShapedVoxel shaped && shaped.Constituent == substance)
-            {
-                return true;
-            }
-
             return false;
         }
 
-        // Check if voxel occludes the given face
-        bool IsOccluded(Vector3I pos, Vector3I faceDir)
+        var volume = sampledVolume.Volume;
+        var size = volume.Size;
+
+        if (pos.X < 0 || pos.Y < 0 || pos.Z < 0 ||
+            pos.X >= size.X || pos.Y >= size.Y || pos.Z >= size.Z)
         {
-            var neighbor = pos + faceDir;
-            if (!IsCubeSameSubstance(neighbor))
-            {
-                return false;
-            }
-
-            // Check transparency
-            if (substance.Visual is MeshSubstanceVisual meshVisual && meshVisual.IsTransparent)
-            {
-                // Transparent substances only occlude same substance
-                return true;
-            }
-
-            return true;
+            return false; // outside sampled volume, render the face
         }
 
-        // Greedy mesh each axis
-        for (int axis = 0; axis < 3; axis++)
+        var id = volume[pos.X, pos.Y, pos.Z];
+        if (id == sampledVolume.AirId || id >= sampledVolume.IdToVoxel.Count)
         {
-            for (int dir = 0; dir < 2; dir++)
+            return false;
+        }
+
+        var voxel = sampledVolume.IdToVoxel[(int)id];
+        // Only cubic voxels can occlude; smooth voxels do not
+        if (voxel is not CubeVoxel && voxel is not ChamferVoxel)
+        {
+            return false;
+        }
+
+        if (voxel is not ShapedVoxel shaped || shaped.Constituent == null)
+        {
+            return false;
+        }
+
+        var neighborSubstance = shaped.Constituent;
+        var isNeighborTransparent = neighborSubstance.Visual is MeshSubstanceVisual mv && mv.IsTransparent;
+
+        // Both current and neighbor must be opaque to occlude
+        if (isNeighborTransparent)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void EmitCubeFaces(
+        Vector3I pos,
+        CubeVoxel cube,
+        Substance substance,
+        bool substanceIsTransparent,
+        CubicSampledVolume sampledVolume,
+        MeshBuffers buffers,
+        Vector3I renderOffset)
+    {
+        // Six face directions
+        var dirs = new[]
+        {
+            new Vector3I(-1, 0, 0),
+            new Vector3I(1, 0, 0),
+            new Vector3I(0, -1, 0),
+            new Vector3I(0, 1, 0),
+            new Vector3I(0, 0, -1),
+            new Vector3I(0, 0, 1)
+        };
+
+        foreach (var dir in dirs)
+        {
+            if (ShouldOcclude(substance, substanceIsTransparent, sampledVolume, pos + dir))
             {
-                var faceDir = axis switch
-                {
-                    0 => dir == 0 ? new Vector3I(-1, 0, 0) : new Vector3I(1, 0, 0),
-                    1 => dir == 0 ? new Vector3I(0, -1, 0) : new Vector3I(0, 1, 0),
-                    _ => dir == 0 ? new Vector3I(0, 0, -1) : new Vector3I(0, 0, 1)
-                };
-
-                var (u, v, w) = axis switch
-                {
-                    0 => (1, 2, 0), // YZ plane
-                    1 => (0, 2, 1), // XZ plane
-                    _ => (0, 1, 2)  // XY plane
-                };
-
-                var processed = new HashSet<Vector3I>();
-
-                for (int wCoord = 0; wCoord < size[w]; wCoord++)
-                {
-                    for (int vCoord = 0; vCoord < size[v]; vCoord++)
-                    {
-                        for (int uCoord = 0; uCoord < size[u]; uCoord++)
-                        {
-                            var pos = new Vector3I();
-                            pos[u] = uCoord;
-                            pos[v] = vCoord;
-                            pos[w] = wCoord;
-
-                            if (!voxelSet.Contains(pos) || processed.Contains(pos))
-                            {
-                                continue;
-                            }
-
-                            if (IsOccluded(pos, faceDir))
-                            {
-                                continue;
-                            }
-
-                            // Start greedy quad
-                            int width = 1;
-                            while (uCoord + width < size[u])
-                            {
-                                var nextPos = new Vector3I();
-                                nextPos[u] = uCoord + width;
-                                nextPos[v] = vCoord;
-                                nextPos[w] = wCoord;
-
-                                if (!voxelSet.Contains(nextPos) || processed.Contains(nextPos) || IsOccluded(nextPos, faceDir))
-                                {
-                                    break;
-                                }
-
-                                width++;
-                            }
-
-                            // Try to extend height
-                            int height = 1;
-                            bool canExtend = true;
-                            while (vCoord + height < size[v] && canExtend)
-                            {
-                                for (int i = 0; i < width; i++)
-                                {
-                                    var testPos = new Vector3I();
-                                    testPos[u] = uCoord + i;
-                                    testPos[v] = vCoord + height;
-                                    testPos[w] = wCoord;
-
-                                    if (!voxelSet.Contains(testPos) || processed.Contains(testPos) || IsOccluded(testPos, faceDir))
-                                    {
-                                        canExtend = false;
-                                        break;
-                                    }
-                                }
-
-                                if (canExtend)
-                                {
-                                    height++;
-                                }
-                            }
-
-                            // Mark all voxels in quad as processed
-                            for (int hh = 0; hh < height; hh++)
-                            {
-                                for (int ww = 0; ww < width; ww++)
-                                {
-                                    var markPos = new Vector3I();
-                                    markPos[u] = uCoord + ww;
-                                    markPos[v] = vCoord + hh;
-                                    markPos[w] = wCoord;
-                                    processed.Add(markPos);
-                                }
-                            }
-
-                            // Emit quad
-                            EmitCubeFace(pos, width, height, axis, dir, buffers, renderOffset, u, v, w);
-                        }
-                    }
-                }
+                continue;
             }
+
+            EmitSingleFace(pos, dir, buffers, renderOffset);
         }
     }
 
-    private void EmitCubeFace(
-        Vector3I origin,
-        int width,
-        int height,
-        int axis,
-        int dir,
-        MeshBuffers buffers,
-        Vector3I renderOffset,
-        int u,
-        int v,
-        int w)
+    private void EmitSingleFace(Vector3I origin, Vector3I dir, MeshBuffers buffers, Vector3I renderOffset)
     {
         var voxelOrigin = (origin - renderOffset).As<float>() * _voxelSize;
         var size = _voxelSize;
 
-        // Calculate corner vertices based on axis and direction
-        var corners = new Vector3[4];
+        // Determine axis and winding
+        Vector3[] corners;
+        Vector3 normal;
 
-        if (axis == 0) // X axis
+        if (dir == new Vector3I(-1, 0, 0) || dir == new Vector3I(1, 0, 0))
         {
-            var x = dir == 0 ? 0 : size;
-            corners[0] = voxelOrigin + new Vector3(x, 0, 0);
-            corners[1] = voxelOrigin + new Vector3(x, height * size, 0);
-            corners[2] = voxelOrigin + new Vector3(x, height * size, width * size);
-            corners[3] = voxelOrigin + new Vector3(x, 0, width * size);
+            var x = dir.X < 0 ? 0 : size;
+            corners = new[]
+            {
+                voxelOrigin + new Vector3(x, 0, 0),
+                voxelOrigin + new Vector3(x, size, 0),
+                voxelOrigin + new Vector3(x, size, size),
+                voxelOrigin + new Vector3(x, 0, size)
+            };
+            normal = dir.X < 0 ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0);
         }
-        else if (axis == 1) // Y axis
+        else if (dir == new Vector3I(0, -1, 0) || dir == new Vector3I(0, 1, 0))
         {
-            var y = dir == 0 ? 0 : size;
-            corners[0] = voxelOrigin + new Vector3(0, y, 0);
-            corners[1] = voxelOrigin + new Vector3(0, y, height * size);
-            corners[2] = voxelOrigin + new Vector3(width * size, y, height * size);
-            corners[3] = voxelOrigin + new Vector3(width * size, y, 0);
+            var y = dir.Y < 0 ? 0 : size;
+            corners = new[]
+            {
+                voxelOrigin + new Vector3(0, y, 0),
+                voxelOrigin + new Vector3(0, y, size),
+                voxelOrigin + new Vector3(size, y, size),
+                voxelOrigin + new Vector3(size, y, 0)
+            };
+            normal = dir.Y < 0 ? new Vector3(0, -1, 0) : new Vector3(0, 1, 0);
         }
-        else // Z axis
+        else
         {
-            var z = dir == 0 ? 0 : size;
-            corners[0] = voxelOrigin + new Vector3(0, 0, z);
-            corners[1] = voxelOrigin + new Vector3(width * size, 0, z);
-            corners[2] = voxelOrigin + new Vector3(width * size, height * size, z);
-            corners[3] = voxelOrigin + new Vector3(0, height * size, z);
+            var z = dir.Z < 0 ? 0 : size;
+            corners = new[]
+            {
+                voxelOrigin + new Vector3(0, 0, z),
+                voxelOrigin + new Vector3(size, 0, z),
+                voxelOrigin + new Vector3(size, size, z),
+                voxelOrigin + new Vector3(0, size, z)
+            };
+            normal = dir.Z < 0 ? new Vector3(0, 0, -1) : new Vector3(0, 0, 1);
         }
 
-        // Calculate normal
-        var normal = axis switch
-        {
-            0 => dir == 0 ? new Vector3(-1, 0, 0) : new Vector3(1, 0, 0),
-            1 => dir == 0 ? new Vector3(0, -1, 0) : new Vector3(0, 1, 0),
-            _ => dir == 0 ? new Vector3(0, 0, -1) : new Vector3(0, 0, 1)
-        };
-
-        // Add vertices
         var startIndex = buffers.Vertices.Count;
         foreach (var corner in corners)
         {
@@ -343,10 +264,9 @@ public sealed class CubicSurfaceMeshBuilder
             buffers.Normals.Add(normal);
         }
 
-        // Add indices (two triangles)
-        if (dir == 0)
+        // Choose winding based on normal to keep consistent orientation
+        if (normal.X < 0 || normal.Y < 0 || normal.Z < 0)
         {
-            // Counter-clockwise winding for negative face
             buffers.Indices.Add(startIndex + 0);
             buffers.Indices.Add(startIndex + 1);
             buffers.Indices.Add(startIndex + 2);
@@ -356,7 +276,6 @@ public sealed class CubicSurfaceMeshBuilder
         }
         else
         {
-            // Clockwise winding for positive face
             buffers.Indices.Add(startIndex + 0);
             buffers.Indices.Add(startIndex + 3);
             buffers.Indices.Add(startIndex + 2);

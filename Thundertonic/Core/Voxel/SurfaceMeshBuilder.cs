@@ -182,7 +182,7 @@ public sealed class SurfaceMeshBuilder
     private IReadOnlyList<SurfaceMeshResult> BuildCubicMeshes(CubicSurfaceMeshBuilder.CubicSampledVolume cubicVolume, SurfaceMeshJob job)
     {
         var renderOffset = new Vector3I(job.Padding, job.Padding, job.Padding);
-        var cubicResults = _cubicMesher.Build(cubicVolume, renderOffset);
+        var cubicResults = _cubicMesher.Build(cubicVolume, renderOffset, job.RenderSize);
         
         var results = new List<SurfaceMeshResult>(cubicResults.Count);
         foreach (var cubicResult in cubicResults)

@@ -5,78 +5,54 @@ using Godot;
 
 namespace Thundertonic.Worldbuilder.Core;
 
-public sealed class NoiseTerrainGenerator
+[GlobalClass]
+public sealed partial class NoiseTerrainGenerator : VoxelGenerator
 {
-    private readonly Vector2I _worldSize;
-    private readonly int _worldHeight;
-    private readonly float _minHeight;
-    private readonly float _maxHeight;
-    private readonly Substance _airSubstance;
-    private readonly Substance _surfaceSubstance;
-    private readonly Substance _undergroundSubstance;
-    private readonly int[,] _heightMap;
-    private readonly SmoothVoxel _airVoxel;
-    private readonly SmoothVoxel _surfaceVoxel;
-    private readonly SmoothVoxel _undergroundVoxel;
+    [Export] public NoiseTexture2D? HeightMapTexture { get; set; }
+    [Export(PropertyHint.Range, "0,256,0.1")] public float TerrainMinHeight { get; set; } = 10.0f;
+    [Export(PropertyHint.Range, "0,256,0.1")] public float TerrainMaxHeight { get; set; } = 20.0f;
+    [Export(PropertyHint.ResourceType, nameof(Voxel))] public Voxel? AirVoxelResource { get; set; }
+    [Export(PropertyHint.ResourceType, nameof(Voxel))] public Voxel? SurfaceVoxelResource { get; set; }
+    [Export(PropertyHint.ResourceType, nameof(Voxel))] public Voxel? UndergroundVoxelResource { get; set; }
 
-    public NoiseTerrainGenerator(
-        NoiseTexture2D noiseTexture,
-        Vector2I worldSize,
-        int worldHeight,
-        float minHeight,
-        float maxHeight,
-        Substance airSubstance,
-        Substance surfaceSubstance,
-        Substance undergroundSubstance)
+    private Vector2I _worldFootprint;
+    private int _worldHeight;
+    private float _minHeight;
+    private float _maxHeight;
+    private int[,] _heightMap = new int[0, 0];
+    private Voxel _airVoxel = default!;
+    private Voxel _surfaceVoxel = default!;
+    private Voxel _undergroundVoxel = default!;
+
+    protected override void OnInitialized()
     {
-        if (noiseTexture == null)
-        {
-            throw new ArgumentNullException(nameof(noiseTexture));
-        }
-
+        var noiseTexture = HeightMapTexture ?? throw new InvalidOperationException("HeightMapTexture must be assigned.");
         if (noiseTexture.Noise == null)
         {
-            throw new ArgumentException("Noise texture must have a valid Noise resource.", nameof(noiseTexture));
+            throw new InvalidOperationException("HeightMapTexture must have an assigned Noise resource.");
         }
 
-        _worldSize = worldSize;
-        _worldHeight = Math.Max(1, worldHeight);
-        _minHeight = minHeight;
-        _maxHeight = Math.Max(minHeight, maxHeight);
-        _airSubstance = airSubstance ?? throw new ArgumentNullException(nameof(airSubstance));
-        _surfaceSubstance = surfaceSubstance ?? throw new ArgumentNullException(nameof(surfaceSubstance));
-        _undergroundSubstance = undergroundSubstance ?? throw new ArgumentNullException(nameof(undergroundSubstance));
-
-        // Create SmoothVoxel instances for each substance type
-        _airVoxel = new SmoothVoxel
+        _worldFootprint = new Vector2I(Math.Max(1, WorldSize.X), Math.Max(1, WorldSize.Z));
+        _worldHeight = Math.Max(1, WorldSize.Y);
+        _minHeight = TerrainMinHeight;
+        _maxHeight = TerrainMaxHeight;
+        if (_maxHeight < _minHeight)
         {
-            VoxelId = $"generated:{airSubstance.SubstanceId}",
-            DisplayName = $"Smooth {airSubstance.DisplayName}",
-            Constituent = airSubstance
-        };
+            (_minHeight, _maxHeight) = (_maxHeight, _minHeight);
+        }
 
-        _surfaceVoxel = new SmoothVoxel
-        {
-            VoxelId = $"generated:{surfaceSubstance.SubstanceId}",
-            DisplayName = $"Smooth {surfaceSubstance.DisplayName}",
-            Constituent = surfaceSubstance
-        };
-
-        _undergroundVoxel = new SmoothVoxel
-        {
-            VoxelId = $"generated:{undergroundSubstance.SubstanceId}",
-            DisplayName = $"Smooth {undergroundSubstance.DisplayName}",
-            Constituent = undergroundSubstance
-        };
+        _airVoxel = RequireVoxel(AirVoxelResource, "air");
+        _surfaceVoxel = RequireVoxel(SurfaceVoxelResource, "surface");
+        _undergroundVoxel = RequireVoxel(UndergroundVoxelResource, "underground");
 
         _heightMap = BuildHeightMap(noiseTexture);
     }
 
     private int[,] BuildHeightMap(NoiseTexture2D noiseTexture)
     {
-        var map = new int[_worldSize.X, _worldSize.Y];
-        var sizeX = Math.Max(1, _worldSize.X);
-        var sizeZ = Math.Max(1, _worldSize.Y);
+        var map = new int[_worldFootprint.X, _worldFootprint.Y];
+        var sizeX = Math.Max(1, _worldFootprint.X);
+        var sizeZ = Math.Max(1, _worldFootprint.Y);
 
         for (int x = 0; x < sizeX; x++)
         {
@@ -94,13 +70,11 @@ public sealed class NoiseTerrainGenerator
         return map;
     }
 
-    public Voxel SampleVoxel(Vector3I position) => SampleVoxel(position.X, position.Y, position.Z);
+    public override Voxel SampleVoxel(Vector3I position) => SampleVoxel(position.X, position.Y, position.Z);
 
-    public string SampleVoxelId(Vector3I position) => SampleVoxelId(position.X, position.Y, position.Z);
-
-    public Voxel SampleVoxel(int globalX, int globalY, int globalZ)
+    public override Voxel SampleVoxel(int globalX, int globalY, int globalZ)
     {
-        if (globalX < 0 || globalZ < 0 || globalX >= _worldSize.X || globalZ >= _worldSize.Y)
+        if (globalX < 0 || globalZ < 0 || globalX >= _worldFootprint.X || globalZ >= _worldFootprint.Y)
         {
             return _airVoxel;
         }
@@ -124,10 +98,15 @@ public sealed class NoiseTerrainGenerator
         return _undergroundVoxel;
     }
 
-    public string SampleVoxelId(int globalX, int globalY, int globalZ)
-    {
-        return SampleVoxel(globalX, globalY, globalZ).VoxelId;
-    }
+    public override Voxel AirVoxel => _airVoxel;
 
-    public Voxel AirVoxel => _airVoxel;
+    private static Voxel RequireVoxel(Voxel? voxel, string role)
+    {
+        if (voxel == null)
+        {
+            throw new InvalidOperationException($"Required {role} voxel is not assigned.");
+        }
+
+        return voxel;
+    }
 }
