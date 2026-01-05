@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3 uid="uid://bbishx00t2kip"]
+
+[ext_resource type="Shader" uid="uid://6meqm188qilf" path="res://Thundertonic/Core/Player/Character/GDBot/materials/face_mat.gdshader" id="1_s4lmh"]
+[ext_resource type="Texture2D" uid="uid://dbag7f8i27ub1" path="res://Thundertonic/Core/Player/Character/GDBot/faces/open.png" id="2_s4lmh"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_s4lmh")
+shader_parameter/face_texture = ExtResource("2_s4lmh")
+shader_parameter/intensity = 4.0
+shader_parameter/screen_color = Color(0.078431375, 0.5568628, 1, 0.007843138)
+shader_parameter/screen_red_offset = Vector2(0, 0)
+shader_parameter/screen_green_offset = Vector2(0, 0)
+shader_parameter/screen_blue_offset = Vector2(0, 0)
+shader_parameter/pixel_size = 44.0

@@ -1,0 +1,217 @@
+[gd_scene load_steps=22 format=3 uid="uid://ciqrpd5675boy"]
+
+[ext_resource type="Script" uid="uid://dtpq7vrmswyyj" path="res://Thundertonic/Core/Player/Character/Character.gd" id="1_w2pk6"]
+[ext_resource type="Script" uid="uid://dq4uu6kmlxmi7" path="res://Thundertonic/Core/Player/Character/MeleeAttackArea.gd" id="3_v1vve"]
+[ext_resource type="PackedScene" uid="uid://c0mo8tek77du4" path="res://Thundertonic/Core/Player/Character/CharacterSkin.tscn" id="4_ign62"]
+[ext_resource type="Resource" uid="uid://cexqsejntta86" path="res://Thundertonic/Nature/Substances/Air.tres" id="10_8t7ve"]
+[ext_resource type="Script" uid="uid://top0u8fs4146" path="res://Thundertonic/Core/Player/Character/Jump.gd" id="10_p58na"]
+[ext_resource type="AudioStream" uid="uid://bx0t7f2nuk2lr" path="res://Thundertonic/Core/Player/Character/Sounds/03_Step_grass_03.wav" id="10_wx4h4"]
+[ext_resource type="Script" uid="uid://v6avg7c218yt" path="res://Thundertonic/Core/Player/Character/Health.gd" id="11_1nwax"]
+[ext_resource type="AudioStream" uid="uid://cbcb2d63weegs" path="res://Thundertonic/Core/Player/Character/Sounds/45_Landing_01.wav" id="11_3s4i7"]
+[ext_resource type="Script" uid="uid://bpk3c14wrpesk" path="res://Thundertonic/Core/Player/Character/WorldEdit.cs" id="11_7duva"]
+[ext_resource type="Script" uid="uid://b73jlx6olomgw" path="res://Thundertonic/Core/Voxel/SmoothVoxel.cs" id="11_cdfnx"]
+[ext_resource type="Script" uid="uid://bocp4vvfhsr4a" path="res://Thundertonic/Core/Player/Character/Knockback.gd" id="12_83iym"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_8x2xm"]
+radius = 0.3
+height = 1.8
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_s5n07"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_uex0s"]
+
+[sub_resource type="Animation" id="Animation_nl12d"]
+resource_name = "Attack"
+length = 0.3
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("MeleeAnchor:rotation")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.2),
+"transitions": PackedFloat32Array(1, 1),
+"update": 0,
+"values": [Vector3(0, 0, 0), Vector3(0, 3.14159, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = false
+tracks/1/path = NodePath("MeleeAnchor/MeleeSphere:visible")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.2),
+"transitions": PackedFloat32Array(1, 1),
+"update": 1,
+"values": [true, false]
+}
+tracks/2/type = "method"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath("MeleeAttackArea")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 0.2),
+"transitions": PackedFloat32Array(1, 1),
+"values": [{
+"args": [],
+"method": &"activate"
+}, {
+"args": [],
+"method": &"deactivate"
+}]
+}
+
+[sub_resource type="Animation" id="Animation_pts2o"]
+length = 0.001
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("MeleeAnchor:rotation")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 0,
+"values": [Vector3(0, 0, 0)]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath("MeleeAnchor/MeleeSphere:visible")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [false]
+}
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_xvsui"]
+_data = {
+&"Attack": SubResource("Animation_nl12d"),
+&"RESET": SubResource("Animation_pts2o")
+}
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_pcytg"]
+radius = 0.721485
+height = 2.65424
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_muyuu"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:rotation")
+properties/1/spawn = true
+properties/1/replication_mode = 1
+properties/2/path = NodePath("CharacterRotationRoot:rotation")
+properties/2/spawn = true
+properties/2/replication_mode = 0
+
+[sub_resource type="Theme" id="Theme_8l700"]
+Label/colors/font_shadow_color = Color(0, 0, 0, 0.207843)
+Label/constants/shadow_offset_x = 0
+Label/constants/shadow_offset_y = 0
+Label/constants/shadow_outline_size = 8
+
+[sub_resource type="Resource" id="Resource_6idh4"]
+script = ExtResource("11_cdfnx")
+Constituent = ExtResource("10_8t7ve")
+metadata/_custom_type_script = "uid://b73jlx6olomgw"
+
+[node name="Character" type="CharacterBody3D" groups=["damageable", "player"]]
+collision_layer = 2
+collision_mask = 7
+axis_lock_angular_x = true
+axis_lock_angular_y = true
+axis_lock_angular_z = true
+floor_max_angle = 0.872665
+floor_snap_length = 0.2
+platform_floor_layers = 4294967291
+script = ExtResource("1_w2pk6")
+attack_impulse = 40.0
+
+[node name="CharacterCollisionShape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_8x2xm")
+
+[node name="GroundShapeCast" type="ShapeCast3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("CylinderShape3D_s5n07")
+target_position = Vector3(0, -2.6, 0)
+margin = 0.5
+max_results = 1
+debug_shape_custom_color = Color(0.658824, 1, 0, 1)
+
+[node name="CharacterRotationRoot" type="Node3D" parent="."]
+
+[node name="MeleeAnchor" type="Node3D" parent="CharacterRotationRoot"]
+
+[node name="MeleeSphere" type="MeshInstance3D" parent="CharacterRotationRoot/MeleeAnchor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.25195, 1.075, 0)
+visible = false
+mesh = SubResource("SphereMesh_uex0s")
+skeleton = NodePath("../../..")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="CharacterRotationRoot/MeleeAnchor"]
+root_node = NodePath("../..")
+libraries = {
+&"": SubResource("AnimationLibrary_xvsui")
+}
+
+[node name="MeleeAttackArea" type="Area3D" parent="CharacterRotationRoot"]
+transform = Transform3D(-4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0, 1, 0, 0.959482, 1.0525)
+script = ExtResource("3_v1vve")
+
+[node name="CollisionShape3d" type="CollisionShape3D" parent="CharacterRotationRoot/MeleeAttackArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.246944)
+shape = SubResource("CapsuleShape3D_pcytg")
+disabled = true
+
+[node name="CharacterSkin" parent="CharacterRotationRoot" instance=ExtResource("4_ign62")]
+
+[node name="StepSound" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("10_wx4h4")
+volume_db = 1.0
+
+[node name="LandingSound" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("11_3s4i7")
+volume_db = -6.0
+max_db = -6.0
+
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_muyuu")
+
+[node name="Health" type="Node" parent="."]
+script = ExtResource("11_1nwax")
+max_health = 12
+
+[node name="Label" type="Label" parent="Health"]
+offset_right = 40.0
+offset_bottom = 23.0
+theme = SubResource("Theme_8l700")
+text = "Health label"
+
+[node name="Knockback" type="Node" parent="."]
+script = ExtResource("12_83iym")
+
+[node name="Jump" type="Node" parent="."]
+script = ExtResource("10_p58na")
+jump_initial_impulse = 5.0
+
+[node name="DebugLabel" type="Label" parent="."]
+offset_left = 2.0
+offset_top = 40.0
+offset_right = 42.0
+offset_bottom = 63.0
+
+[node name="WorldEdit" type="Node" parent="."]
+script = ExtResource("11_7duva")
+EditVoxel = SubResource("Resource_6idh4")
+
+[connection signal="foot_step" from="CharacterRotationRoot/CharacterSkin" to="." method="play_foot_step_sound"]
