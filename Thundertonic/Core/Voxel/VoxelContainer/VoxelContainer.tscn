@@ -1,10 +1,7 @@
-[gd_scene load_steps=9 format=3 uid="uid://b4dl2ksx5w2lc"]
+[gd_scene load_steps=7 format=3 uid="uid://b4dl2ksx5w2lc"]
 
 [ext_resource type="Script" uid="uid://b3txv1cajw03b" path="res://Thundertonic/Core/Voxel/VoxelContainer/VoxelContainer.cs" id="1_ri2py"]
-[ext_resource type="Script" uid="uid://ceygnq2qfvmc7" path="res://Thundertonic/Nature/WorldGen/NoiseTerrainGenerator.cs" id="2_r8eyq"]
-[ext_resource type="Resource" uid="uid://cnqh3gv6jnf73" path="res://Thundertonic/Nature/Voxels/AirVoxel.tres" id="3_vuccx"]
-[ext_resource type="Resource" uid="uid://bnyb3bh2dcyl4" path="res://Thundertonic/Nature/Voxels/GrassVoxel.tres" id="4_h5vln"]
-[ext_resource type="Resource" uid="uid://dj22gqy5awc8o" path="res://Thundertonic/Nature/Voxels/StoneVoxel.tres" id="5_grx2w"]
+[ext_resource type="Script" uid="uid://dictd1x3c5psy" path="res://Thundertonic/Nature/WorldGen/NoiseTerrainGenerator.cs" id="2_r8eyq"]
 
 [sub_resource type="Gradient" id="Gradient_qto5f"]
 
@@ -20,9 +17,6 @@ script = ExtResource("2_r8eyq")
 HeightMapTexture = SubResource("NoiseTexture2D_f6bub")
 TerrainMinHeight = 1.0
 TerrainMaxHeight = 128.0
-AirVoxelResource = ExtResource("3_vuccx")
-SurfaceVoxelResource = ExtResource("4_h5vln")
-UndergroundVoxelResource = ExtResource("5_grx2w")
 
 [node name="VoxelContainer" type="Node3D"]
 script = ExtResource("1_ri2py")
