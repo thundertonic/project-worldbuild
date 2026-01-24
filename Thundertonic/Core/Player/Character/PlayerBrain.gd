@@ -130,9 +130,7 @@ func _unhandled_input(event: InputEvent) -> void:
     
     if Input.is_action_just_pressed("zoom_in"):
          _zoom -= zoom_sensitivity
-
-
-func _physics_process(delta: float) -> void:
+    
     if player != null:
         _rotation_input += Input.get_action_raw_strength("camera_left") -Input.get_action_raw_strength("camera_right")
         _tilt_input += Input.get_action_raw_strength("camera_up") -Input.get_action_raw_strength("camera_down")
@@ -140,22 +138,25 @@ func _physics_process(delta: float) -> void:
         if invert_mouse_y:
             _tilt_input *= -1
         
+        # Rotates camera using euler rotation
+        _euler_rotation.x += _tilt_input / 100
+        _euler_rotation.x = clamp(_euler_rotation.x, tilt_lower_limit, tilt_upper_limit)
+        _euler_rotation.y += _rotation_input / 100
+
+        transform.basis = Basis.from_euler(_euler_rotation)
+
+        _rotation_input = 0.0
+        _tilt_input = 0.0
+
+
+func _physics_process(_delta: float) -> void:
+    if player != null:
         if _camera_raycast.is_colliding():
             _aim_target = _camera_raycast.get_collision_point()
             _aim_collider = _camera_raycast.get_collider()
         else:
             _aim_target = _camera_raycast.global_transform * _camera_raycast.target_position
             _aim_collider = null
-        
-        # Rotates camera using euler rotation
-        _euler_rotation.x += _tilt_input * delta
-        _euler_rotation.x = clamp(_euler_rotation.x, tilt_lower_limit, tilt_upper_limit)
-        _euler_rotation.y += _rotation_input * delta
-
-        transform.basis = Basis.from_euler(_euler_rotation)
-
-        _rotation_input = 0.0
-        _tilt_input = 0.0
         
         # apply updates to the player
         player.set_aim_target(self.get_aim_target())
